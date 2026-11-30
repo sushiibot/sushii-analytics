@@ -12,7 +12,8 @@
     "derive": "bun run ./src/cli/derive.ts",
     "delete-user": "bun run ./src/cli/delete-user.ts",
     "delete-guild": "bun run ./src/cli/delete-guild.ts",
-    "opt-out": "bun run ./src/cli/opt-out.ts"
+    "opt-out": "bun run ./src/cli/opt-out.ts",
+    "report": "bun run ./src/cli/report.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
