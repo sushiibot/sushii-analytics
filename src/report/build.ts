@@ -109,8 +109,9 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
   );
   const n = (k: string) => totals?.[k] ?? 0;
 
+  // Averages, peaks and the daily and hourly series count members' messages; bots only show in the totals.
   const hourly = all<{ hour: number; messages: number }>(
-    `SELECT (hour + 9) % 24 AS hour, SUM(messages) messages FROM guild_hourly WHERE guild_id = ? GROUP BY 1 ORDER BY 1`,
+    `SELECT (hour + 9) % 24 AS hour, SUM(messages - bot_messages) messages FROM guild_hourly WHERE guild_id = ? GROUP BY 1 ORDER BY 1`,
     g
   );
   const weekdayDays = new Map<number, number>();
@@ -118,10 +119,10 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
   for (const d of activeDays) {
     const wd = new Date(`${d.day}T00:00:00Z`).getUTCDay();
     weekdayDays.set(wd, (weekdayDays.get(wd) ?? 0) + 1);
-    weekdayMsgs.set(wd, (weekdayMsgs.get(wd) ?? 0) + d.messages);
+    weekdayMsgs.set(wd, (weekdayMsgs.get(wd) ?? 0) + d.messages - d.bot_messages);
   }
   const busiestHour = one<{ hour: number; messages: number } | null>(
-    `SELECT hour, messages FROM guild_hourly WHERE guild_id = ? ORDER BY messages DESC LIMIT 1`,
+    `SELECT hour, messages - bot_messages AS messages FROM guild_hourly WHERE guild_id = ? ORDER BY 2 DESC LIMIT 1`,
     g
   );
   const monthly = all<Record<string, any>>(
@@ -257,10 +258,8 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
   }
 
   const human = n("messages") - n("bot_messages");
-  const topDays = [...activeDays]
-    .sort((a, b) => b.messages - a.messages)
-    .slice(0, 10)
-    .map(({ day, messages }) => ({ day, messages }));
+  const humanDays = activeDays.map((d) => ({ day: d.day, messages: d.messages - d.bot_messages }));
+  const topDays = [...humanDays].sort((a, b) => b.messages - a.messages).slice(0, 10);
   return {
     guild_id: g,
     year,
@@ -276,11 +275,11 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
       human_messages: human,
       bot_messages: n("bot_messages"),
       active_days: activeDays.length,
-      avg_daily_messages: ratio(n("messages"), activeDays.length),
-      avg_weekly_messages: ratio(n("messages") * 7, activeDays.length),
+      avg_daily_messages: ratio(human, activeDays.length),
+      avg_weekly_messages: ratio(human * 7, activeDays.length),
       busiest_day: topDays[0] ?? null,
       top_days: topDays,
-      daily: activeDays.map(({ day, messages }) => ({ day, messages })),
+      daily: humanDays,
       busiest_hour: busiestHour
         ? {
             kst: new Date(busiestHour.hour * 3_600_000 + 9 * 3_600_000).toISOString().slice(0, 13).replace("T", " ") + ":00",
