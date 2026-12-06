@@ -13,6 +13,8 @@ const OTHER = "200";
 // 2026-03-10 12:00 KST
 const T0 = Date.UTC(2026, 2, 10, 3);
 const HOUR = 3_600_000;
+// A snowflake minted at T0.
+const NEW_EMOJI = String((BigInt(T0) - 1420070400000n) << 22n);
 
 let dir: string;
 let store: Store;
@@ -56,7 +58,7 @@ function seed(fn: (agg: Aggregator) => void) {
         { id: "mods", type: 0, name: "mods", permission_overwrites: [{ id: G, type: 0, deny: String(1 << 10) }] },
       ],
       threads: [{ id: "thread1", type: 11, parent_id: "fanart", name: "secret thread title" }],
-      emojis: [{ id: "e1", name: "own_emoji" }],
+      emojis: [{ id: "e1", name: "own_emoji" }, { id: NEW_EMOJI, name: "new_emoji" }],
     },
     T0
   );
@@ -87,13 +89,14 @@ test("channels roll threads into parents and hide private channels", () => {
   });
   const r = report();
   expect(r.channels.top).toEqual([
-    { id: "general", name: "general", human_messages: 3 },
-    { id: "fanart", name: "fanart", human_messages: 2 },
+    { id: "general", name: "general", voice: false, human_messages: 3 },
+    { id: "fanart", name: "fanart", voice: false, human_messages: 2 },
   ]);
   expect(JSON.stringify(r)).not.toContain("secret thread title");
   expect(JSON.stringify(r.channels)).not.toContain("mods");
   expect(r.activity.messages).toBe(15);
   expect(r.activity.bot_messages).toBe(1);
+  expect(r.activity.daily).toEqual([{ day: "2026-03-10", messages: 15 }]);
 });
 
 test("bot-command channels rank apart; a bot-heavy chat channel stays in the top list", () => {
@@ -104,7 +107,7 @@ test("bot-command channels rank apart; a bot-heavy chat channel stays in the top
     agg.apply("MESSAGE_CREATE", msg({ channel_id: "intros", author: { id: "b", bot: true } }), T0);
   });
   const r = report();
-  expect(r.channels.top).toEqual([{ id: "intros", name: "intros", human_messages: 1 }]);
+  expect(r.channels.top).toEqual([{ id: "intros", name: "intros", voice: false, human_messages: 1 }]);
   expect(r.channels.bot).toEqual([{ id: "cmds", name: "🤖・bot-commands", human_messages: 4, bot_messages: 6 }]);
 });
 
@@ -116,13 +119,16 @@ test("reactions keep Unicode and own emoji, drop other servers' emoji", () => {
     react({ id: null, name: "😭" });
     react({ id: "e1", name: "own_emoji" });
     react({ id: "x9", name: "foreign" });
+    react({ id: "e1", name: "own_emoji" });
+    react({ id: NEW_EMOJI, name: "new_emoji" });
   });
   const r = report();
-  expect(r.reactions.total).toBe(4);
-  expect(r.reactions.unique_emoji).toBe(2);
+  expect(r.reactions.total).toBe(6);
+  expect(r.reactions.unique_emoji).toBe(3);
   expect(r.reactions.top_unicode[0]).toMatchObject({ name: "😭", reactions: 2 });
-  expect(r.reactions.top_custom.map((e) => e.name)).toEqual(["own_emoji"]);
-  expect(r.reactions.top_by_quarter.Q1?.length).toBe(2);
+  expect(r.reactions.top_custom.map((e) => e.name)).toEqual(["own_emoji", "new_emoji"]);
+  expect(r.reactions.top_by_quarter.Q1?.length).toBe(3);
+  expect(r.reactions.new_custom.map((e) => e.name)).toEqual(["new_emoji"]);
 });
 
 test("leaderboard is top 5 per month without suppressed users", () => {

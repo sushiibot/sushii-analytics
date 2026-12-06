@@ -14,6 +14,10 @@ export const MODERATION_ACTIONS: Record<number, string> = {
 };
 
 const THREAD_TYPES = [10, 11, 12];
+const VOICE_TYPES = [2, 13];
+const DISCORD_EPOCH = 1420070400000n;
+const createdYear = (id: string) =>
+  /^\d+$/.test(id) && new Date(Number((BigInt(id) >> 22n) + DISCORD_EPOCH)).getUTCFullYear();
 const LEADERBOARD_SIZE = 5;
 /** Days without a signal shorter than this are treated as quiet, not as a collection gap. */
 const MAX_QUIET_DAYS = 2;
@@ -127,9 +131,9 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
     g
   );
 
-  const channelRows = all<{ id: string; name: string | null; messages: number; human: number }>(
+  const channelRows = all<{ id: string; name: string | null; type: number | null; messages: number; human: number }>(
     `SELECT COALESCE(CASE WHEN c.type IN (${THREAD_TYPES}) THEN c.parent_id END, h.channel_id) AS id,
-       p.name AS name, SUM(h.messages) messages, SUM(h.messages - h.bot_messages) human
+       p.name AS name, p.type AS type, SUM(h.messages) messages, SUM(h.messages - h.bot_messages) human
      FROM channel_hourly h
      LEFT JOIN channels c ON c.guild_id = h.guild_id AND c.channel_id = h.channel_id
      LEFT JOIN channels p ON p.guild_id = h.guild_id
@@ -276,6 +280,7 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
       avg_weekly_messages: ratio(n("messages") * 7, activeDays.length),
       busiest_day: topDays[0] ?? null,
       top_days: topDays,
+      daily: activeDays.map(({ day, messages }) => ({ day, messages })),
       busiest_hour: busiestHour
         ? {
             kst: new Date(busiestHour.hour * 3_600_000 + 9 * 3_600_000).toISOString().slice(0, 13).replace("T", " ") + ":00",
@@ -291,7 +296,12 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
       monthly,
     },
     channels: {
-      top: chatChannels.slice(0, 5).map(({ id, name, human }) => ({ id, name, human_messages: human })),
+      top: chatChannels.slice(0, 5).map(({ id, name, type, human }) => ({
+        id,
+        name,
+        voice: VOICE_TYPES.includes(type ?? -1),
+        human_messages: human,
+      })),
       bot: botChannels.slice(0, 3).map(({ id, name, human, messages }) => ({
         id,
         name,
@@ -322,6 +332,7 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
       top_unicode: emojiAll.filter((e) => e.emoji_id === null).slice(0, 5),
       top_custom: emojiAll.filter((e) => e.emoji_id !== null).slice(0, 5),
       top_by_quarter: byQuarter,
+      new_custom: emojiAll.filter((e) => e.emoji_id !== null && createdYear(e.emoji_id) === year).slice(0, 3),
     },
     growth: {
       coverage: memberRanges,
