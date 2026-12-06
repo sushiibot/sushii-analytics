@@ -51,6 +51,8 @@ function seed(fn: (agg: Aggregator) => void) {
       channels: [
         { id: "general", type: 0, name: "general" },
         { id: "fanart", type: 0, name: "fanart" },
+        { id: "intros", type: 0, name: "intros" },
+        { id: "cmds", type: 0, name: "🤖・bot-commands" },
         { id: "mods", type: 0, name: "mods", permission_overwrites: [{ id: G, type: 0, deny: String(1 << 10) }] },
       ],
       threads: [{ id: "thread1", type: 11, parent_id: "fanart", name: "secret thread title" }],
@@ -88,11 +90,22 @@ test("channels roll threads into parents and hide private channels", () => {
     { id: "general", name: "general", human_messages: 3 },
     { id: "fanart", name: "fanart", human_messages: 2 },
   ]);
-  expect(r.channels.quietest_active?.id).toBe("fanart");
   expect(JSON.stringify(r)).not.toContain("secret thread title");
   expect(JSON.stringify(r.channels)).not.toContain("mods");
   expect(r.activity.messages).toBe(15);
   expect(r.activity.bot_messages).toBe(1);
+});
+
+test("bot-command channels rank apart; a bot-heavy chat channel stays in the top list", () => {
+  seed((agg) => {
+    for (let i = 0; i < 4; i++) agg.apply("MESSAGE_CREATE", msg({ channel_id: "cmds" }), T0);
+    for (let i = 0; i < 6; i++) agg.apply("MESSAGE_CREATE", msg({ channel_id: "cmds", author: { id: "b", bot: true } }), T0);
+    agg.apply("MESSAGE_CREATE", msg({ channel_id: "intros" }), T0);
+    agg.apply("MESSAGE_CREATE", msg({ channel_id: "intros", author: { id: "b", bot: true } }), T0);
+  });
+  const r = report();
+  expect(r.channels.top).toEqual([{ id: "intros", name: "intros", human_messages: 1 }]);
+  expect(r.channels.bot).toEqual([{ id: "cmds", name: "🤖・bot-commands", human_messages: 4, bot_messages: 6 }]);
 });
 
 test("reactions keep Unicode and own emoji, drop other servers' emoji", () => {

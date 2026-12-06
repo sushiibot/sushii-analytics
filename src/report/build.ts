@@ -97,7 +97,7 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
     `SELECT SUM(messages) messages, SUM(bot_messages) bot_messages, SUM(msgs_with_content) msgs_with_content,
        SUM(msgs_nonempty) msgs_nonempty, SUM(total_length) total_length, SUM(replies) replies,
        SUM(forwards) forwards, SUM(msgs_with_links) msgs_with_links,
-       SUM(msgs_with_attachments) msgs_with_attachments, SUM(attachments) attachments, SUM(edits_user) edits,
+       SUM(msgs_with_attachments) msgs_with_attachments, SUM(attachments) attachments,
        SUM(reactions_add) reactions, SUM(reactions_add_burst) super_reactions, SUM(joins) joins,
        SUM(leaves) leaves, SUM(polls_created) polls_created, SUM(poll_votes_add) poll_votes
      FROM guild_hourly WHERE guild_id = ?`,
@@ -139,6 +139,10 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
   );
   // Private channels have an empty stored name and are never listed by name.
   const publicChannels = channelRows.filter((c) => c.name && c.human > 0);
+  // Messages in bot-command channels are mostly commands, so they rank apart.
+  const isBotChannel = (c: { name: string | null }) => /\bbots?\b/i.test(c.name ?? "");
+  const botChannels = publicChannels.filter(isBotChannel);
+  const chatChannels = publicChannels.filter((c) => !isBotChannel(c));
   const knownChannels = one<{ n: number }>(
     `SELECT COUNT(*) n FROM channels WHERE guild_id = ? AND deleted_day IS NULL AND type NOT IN (${THREAD_TYPES}, 4)`,
     g
@@ -287,18 +291,19 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
       monthly,
     },
     channels: {
-      top: publicChannels.slice(0, 5).map(({ id, name, human }) => ({ id, name, human_messages: human })),
-      quietest_active: publicChannels.length
-        ? (({ id, name, human }) => ({ id, name, human_messages: human }))(publicChannels[publicChannels.length - 1])
-        : null,
+      top: chatChannels.slice(0, 5).map(({ id, name, human }) => ({ id, name, human_messages: human })),
+      bot: botChannels.slice(0, 3).map(({ id, name, human, messages }) => ({
+        id,
+        name,
+        human_messages: human,
+        bot_messages: messages - human,
+      })),
       active: channelRows.filter((c) => c.messages > 0).length,
       total: knownChannels,
     },
     conversation: {
       reply_share: ratio(n("replies") - n("forwards"), n("messages")),
       forwards: n("forwards"),
-      edits: n("edits"),
-      edit_share: ratio(n("edits"), n("messages")),
       poll_votes: n("poll_votes"),
     },
     // Rates over messages seen while the content intent was on; bots included.
