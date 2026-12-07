@@ -96,7 +96,7 @@ test("channels roll threads into parents and hide private channels", () => {
   expect(JSON.stringify(r.channels)).not.toContain("mods");
   expect(r.activity.messages).toBe(15);
   expect(r.activity.bot_messages).toBe(1);
-  expect(r.activity.daily).toEqual([{ day: "2026-03-10", messages: 14 }]);
+  expect(r.activity.daily).toEqual([{ day: "2026-03-10", messages: 14, chat: 14 }]);
   expect(r.activity.avg_daily_messages).toBe(14);
 });
 
@@ -110,6 +110,7 @@ test("bot-command channels rank apart; a bot-heavy chat channel stays in the top
   const r = report();
   expect(r.channels.top).toEqual([{ id: "intros", name: "intros", voice: false, human_messages: 1 }]);
   expect(r.channels.bot).toEqual([{ id: "cmds", name: "🤖・bot-commands", human_messages: 4, bot_messages: 6 }]);
+  expect(r.activity.daily).toEqual([{ day: "2026-03-10", messages: 5, chat: 1 }]);
 });
 
 test("reactions keep Unicode and own emoji, drop other servers' emoji", () => {

@@ -148,6 +148,19 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
   const isBotChannel = (c: { name: string | null }) => /\bbots?\b/i.test(c.name ?? "");
   const botChannels = publicChannels.filter(isBotChannel);
   const chatChannels = publicChannels.filter((c) => !isBotChannel(c));
+  const botChannelIds = new Set(botChannels.map((c) => c.id));
+  const botChannelByDay = new Map<string, number>();
+  for (const r of all<{ day: string; id: string; human: number }>(
+    `SELECT ${KST_DAY("h.hour")} AS day,
+       COALESCE(CASE WHEN c.type IN (${THREAD_TYPES}) THEN c.parent_id END, h.channel_id) AS id,
+       SUM(h.messages - h.bot_messages) human
+     FROM channel_hourly h
+     LEFT JOIN channels c ON c.guild_id = h.guild_id AND c.channel_id = h.channel_id
+     WHERE h.guild_id = ? GROUP BY 1, 2`,
+    g
+  )) {
+    if (botChannelIds.has(r.id)) botChannelByDay.set(r.day, (botChannelByDay.get(r.day) ?? 0) + r.human);
+  }
   const knownChannels = one<{ n: number }>(
     `SELECT COUNT(*) n FROM channels WHERE guild_id = ? AND deleted_day IS NULL AND type NOT IN (${THREAD_TYPES}, 4)`,
     g
@@ -258,8 +271,12 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
   }
 
   const human = n("messages") - n("bot_messages");
-  const humanDays = activeDays.map((d) => ({ day: d.day, messages: d.messages - d.bot_messages }));
-  const topDays = [...humanDays].sort((a, b) => b.messages - a.messages).slice(0, 10);
+  // `chat` leaves out members' messages in bot-command channels; the busiest days rank by it.
+  const humanDays = activeDays.map((d) => {
+    const messages = d.messages - d.bot_messages;
+    return { day: d.day, messages, chat: messages - (botChannelByDay.get(d.day) ?? 0) };
+  });
+  const topDays = [...humanDays].sort((a, b) => b.chat - a.chat).slice(0, 10);
   return {
     guild_id: g,
     year,
