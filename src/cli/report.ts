@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { derive } from "../derive";
-import { buildReport } from "../report/build";
+import { buildReport, LEADERBOARD_SIZE } from "../report/build";
 import { lookupNames } from "../report/names";
 import { loadSuppressed, openPrivacyDb } from "../store/privacy";
 import { Store } from "../store/store";
@@ -60,17 +60,20 @@ const guildIds = onlyGuild
 
 fs.mkdirSync(outDir, { recursive: true });
 for (const guildId of guildIds) {
-  const report = buildReport(guild, members, { guildId, year, suppressed });
+  const report = buildReport(guild, members, { guildId, year, suppressed, leaderboardDepth: noNames ? LEADERBOARD_SIZE : LEADERBOARD_SIZE + 10 });
   const ids = report.leaderboard.flatMap((m) => m.top.map((e) => e.user_id));
   const names = noNames ? new Map<string, string | null>() : await lookupNames(token!, guildId, ids);
-  // The policy publishes only rank, message count and current display name.
+  // The policy publishes only rank, message count and current display name. Deleted accounts drop out and the next member moves up.
   const leaderboard = report.leaderboard.map((m) => ({
     month: m.month,
-    top: m.top.map(({ rank, user_id, messages }) => ({ rank, messages, name: names.get(user_id) ?? null })),
+    top: m.top
+      .filter(({ user_id }) => noNames || names.get(user_id) != null)
+      .slice(0, LEADERBOARD_SIZE)
+      .map(({ user_id, messages }, i) => ({ rank: i + 1, messages, name: names.get(user_id) ?? null })),
   }));
   const out = { ...report, generated_at: new Date().toISOString(), leaderboard };
   const file = path.join(outDir, `report-${year}-${guildId}.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
-  console.log(`wrote ${file} (${ids.length} leaderboard entries)`);
+  console.log(`wrote ${file} (${leaderboard.reduce((n, m) => n + m.top.length, 0)} leaderboard entries)`);
 }
 store.close();

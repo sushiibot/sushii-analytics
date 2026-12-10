@@ -66,11 +66,11 @@ function seed(fn: (agg: Aggregator) => void) {
   expect(flush(agg.take(), store).errors).toEqual([]);
 }
 
-function report(suppressed = new Set<string>()) {
+function report(suppressed = new Set<string>(), leaderboardDepth?: number) {
   const guild = store.get(2026, "guild");
   const members = store.get(2026, "members");
   derive(guild, members, T0 + 400 * 24 * HOUR, 1);
-  return buildReport(guild, members, { guildId: G, year: 2026, suppressed });
+  return buildReport(guild, members, { guildId: G, year: 2026, suppressed, leaderboardDepth });
 }
 
 test("toRanges bridges short quiet stretches only", () => {
@@ -144,6 +144,7 @@ test("leaderboard is top 5 per month without suppressed users", () => {
   expect(r.leaderboard).toHaveLength(1);
   expect(r.leaderboard[0].top.map((e) => e.user_id)).toEqual(["u6", "u5", "u4", "u3", "u2"]);
   expect(r.leaderboard[0].top[0]).toEqual({ rank: 1, user_id: "u6", messages: 6, active_days: 6 });
+  expect(report(new Set(["u7"]), 6).leaderboard[0].top.map((e) => e.user_id)).toEqual(["u6", "u5", "u4", "u3", "u2", "u1"]);
 });
 
 test("moderation keeps only moderation action types", () => {

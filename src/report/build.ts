@@ -18,7 +18,7 @@ const VOICE_TYPES = [2, 13];
 const DISCORD_EPOCH = 1420070400000n;
 const createdYear = (id: string) =>
   /^\d+$/.test(id) && new Date(Number((BigInt(id) >> 22n) + DISCORD_EPOCH)).getUTCFullYear();
-const LEADERBOARD_SIZE = 5;
+export const LEADERBOARD_SIZE = 5;
 /** Days without a signal shorter than this are treated as quiet, not as a collection gap. */
 const MAX_QUIET_DAYS = 2;
 
@@ -39,6 +39,8 @@ export interface BuildOptions {
   year: number;
   /** Users left out of rankings (leaderboard opt-outs and deletions). */
   suppressed: Set<string>;
+  /** Candidates kept per month, so entries dropped after name lookup can be backfilled. */
+  leaderboardDepth?: number;
 }
 
 const KST_DAY = (col: string) => `date(${col} * 3600 + 32400, 'unixepoch')`;
@@ -263,7 +265,7 @@ export function buildReport(guild: Database, members: Database | null, opts: Bui
       if (opts.suppressed.has(r.user_id)) continue;
       let entry = leaderboard[leaderboard.length - 1];
       if (entry?.month !== r.month) leaderboard.push((entry = { month: r.month, top: [] }));
-      if (entry.top.length >= LEADERBOARD_SIZE) continue;
+      if (entry.top.length >= (opts.leaderboardDepth ?? LEADERBOARD_SIZE)) continue;
       let days = 0;
       for (let x = r.active_day_mask >>> 0; x; x &= x - 1) days++;
       entry.top.push({ rank: entry.top.length + 1, user_id: r.user_id, messages: r.messages, active_days: days });
